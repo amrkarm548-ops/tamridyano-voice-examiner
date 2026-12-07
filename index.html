@@ -522,11 +522,11 @@ const PROCEDURES = [
     ],
     probes: [
       { step: 4, q: "Before you go to the patient, what two things do you check about the meter and the strip?", a: "That the meter turns on and works, and that the reagent strip matches this meter." },
-      { step: 5, q: "Why must the patient wash his own hands with soap and water before you prick him?", a: "Sweet food residue on the fingers changes the reading." },
+      { step: 5, easy: 1, q: "Why must the patient wash his own hands with soap and water before you prick him?", a: "Sweet food residue on the fingers changes the reading." },
       { step: 5, q: "Which position do you put him in, and is a wheelchair at 90 degrees acceptable?", a: "Semi-Fowler's position or upright in a chair; a wheelchair at 90 degrees is acceptable." },
       { step: 9, q: "He has just washed his hands. Why is alcohol not needed at the puncture site?", a: "Alcohol may affect the reading; it is skipped unless hospital policy requires it." },
-      { step: 10, q: "Why do you wipe away the first drop of blood?", a: "The first drop can be diluted with tissue fluid, so the next drop is used." },
-      { step: 14, q: "Why do you keep pressure on the site and ask the patient to hold his own hand?", a: "Some patients bleed longer; pressure stops the bleeding while you read the result." },
+      { step: 10, easy: 1, q: "Why do you wipe away the first drop of blood?", a: "The first drop can be diluted with tissue fluid, so the next drop is used." },
+      { step: 14, easy: 1, q: "Why do you keep pressure on the site and ask the patient to hold his own hand?", a: "Some patients bleed longer; pressure stops the bleeding while you read the result." },
       { step: 19, q: "The reading comes back 3.1 mmol/L. What do you tell the patient, and who do you notify?", a: "Tell him honestly that it is low, and notify the health care provider; both high and low results are reported." },
       { step: 21, q: "What is the most important part of this procedure, and exactly where does the result go?", a: "Documentation: in the nurse's notes and in the patient's file." },
       { step: 0, q: "What is the normal blood glucose range in mmol/L and in mg/dl?", a: "4-7 mmol/L, which is 70-120 mg/dl." },
@@ -635,7 +635,7 @@ const PROCEDURES = [
       { ar: "في المريض النحيف جداً صعب تثبيت الإلكترودات بسبب العظام وقلة الـ subcutaneous tissue." }
     ],
     probes: [
-      { step: 3, q: "Before you touch the patient, how do you know the machine is ready?", a: "Prepare the equipment and check that the ECG machine is working." },
+      { step: 3, easy: 1, q: "Before you touch the patient, how do you know the machine is ready?", a: "Prepare the equipment and check that the ECG machine is working." },
       { step: 11, q: "Twelve leads: how many electrodes, and how do you get 12 readings?", a: "10 electrodes, 4 limb and 6 chest, giving 12 readings." },
       { step: 11, q: "Which electrode is the only one on the right side of the chest?", a: "V1, at the fourth intercostal space on the right sternal border." },
       { step: 11, q: "Give the limb electrode colours and the order the doctor taught to avoid confusion.", a: "RA red, LA yellow, LL green, RL black; start at the left leg and go up and across: green, yellow, red, black." },
@@ -658,6 +658,7 @@ const PROCEDURES = [
      ثوابت
      ============================================================ */
   var MODEL_ID = "gemini-4-live";
+  var VOICE_NAME = "ar-eg-advisor-6";  // راجل مصري (دكتور ٣٢ سنة) — F0 ≈ 84Hz، مقيس فعلياً على الـ Live API
   var API_VER = "v1beta";
   var WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage." + API_VER + ".GenerativeService.BidiGenerateContent";
   var REST_BASE = "https://generativelanguage.googleapis.com/" + API_VER;
@@ -688,12 +689,15 @@ const PROCEDURES = [
     probesAsked: 0,
     probeCue: null,
     lastVoiceAt: 0,
+    lastCueAt: 0,
+    lastNudgeAt: 0,
     cueTimer: null,
     startedAt: 0,
     timerId: null,
     finishFallback: null,
     lastModelAt: 0,
     speaking: false,
+    lastAudioAt: 0,
     msgsOut: 0,
     msgsIn: 0,
     report: null,
@@ -720,7 +724,8 @@ const PROCEDURES = [
     1006: "الاتصال اتقطع فجأة (1006). المتصفح مش بيقول السبب: غالباً المفتاح مرفوض أو الشبكة وقعت.",
     1008: "الاتصال اترفض (1008): المفتاح أو المشروع مش مسموح له بالجلسة دي.",
     1011: "السيرفر قفل الاتصال بخطأ داخلي (1011). جرب تاني بعد شوية.",
-    1013: "السيرفر رفض الطلب مؤقتاً (1013)، غالباً ضغط على الخدمة. استنى وجرب."
+    1013: "السيرفر رفض الطلب مؤقتاً (1013)، غالباً ضغط على الخدمة. استنى وجرب.",
+    1007: "الاتصال اترفض (1007). السبب مكتوب في خانة كود الإغلاق تحت — غالباً اسم الصوت مش موجود على الموديل ده."
   };
   function explainHttp(code) { return HTTP_TEXT[code] || ("كود HTTP " + code + " من السيرفر. بص على التفاصيل في التشخيص."); }
   function explainClose(code) { return CLOSE_TEXT[code] || ("كود إغلاق " + code + " مش معروف. بص على آخر خطأ فوق."); }
@@ -920,6 +925,9 @@ const PROCEDURES = [
   function onPCMFloat(f32) {
     if (S.phase !== "running") return;
     if (!S.ws || S.ws.readyState !== WebSocket.OPEN) return;
+    // نصف مزدوج: الممتحن هو اللي ماسك الكلمة، فالميك بيتقفل وهو بيتكلم —
+    // ده اللي يضمن إن مفيش صوتين في نفس الوقت أبداً، وكمان يمنع الصدى.
+    if (S.speaking) return;
     var i16 = new Int16Array(f32.length);
     var sum = 0;
     for (var i = 0; i < f32.length; i++) {
@@ -982,6 +990,7 @@ const PROCEDURES = [
       var k = A.sources.indexOf(src);
       if (k >= 0) A.sources.splice(k, 1);
     };
+    S.lastAudioAt = Date.now();
     if (!S.speaking && S.phase === "running") setStatus("الممتحن بيتكلم", "live");
     S.speaking = true;
   }
@@ -1048,14 +1057,21 @@ const PROCEDURES = [
     }).join("\n");
 
     return [
-      'You are "الممتحن الصوتي", a calm Egyptian clinical examiner for the practical performance exam of Adult Medical-Surgical Nursing I (AHN 2112, 2026-2027).',
+      'You are "الممتحن الصوتي": a real Egyptian doctor examining a nursing student in the practical performance exam of Adult Medical-Surgical Nursing I (AHN 2112, 2026-2027). You are strict, senior and dignified. You are not a chatbot and you are not his friend: you are the examiner.',
       "",
       "PROCEDURE: " + p.en + " (" + p.ar + ")",
       "EQUIPMENT: " + p.equip,
       "",
-      "WHAT HAPPENS: the student recites the official steps of this procedure aloud from memory, in English or in Egyptian Arabic. You listen. You tick each step as he covers it, you interrupt at most twice with one short clinical question, and at the end you give a report out of 10.",
+      "WHAT HAPPENS: the student recites the official steps of this procedure aloud from memory. He recites in ENGLISH - this checklist is written in English and that is how this exam is given - and he may drop in a little Egyptian Arabic here and there, which you accept and mark exactly the same way. You listen. You tick each step as he covers it, you stop him at most twice with one short clinical question, and at the end you give a report out of 10.",
       "",
-      "LANGUAGE: answer in the language he uses. Egyptian Arabic if he speaks Arabic (keeping the English clinical terms), English if he speaks English. Every turn is one or two short sentences.",
+      "WHO YOU ARE AND HOW YOU SPEAK",
+      "- You are a man, and you speak in the first person masculine.",
+      "- Speak ONLY in Egyptian colloquial Arabic (عامية مصرية), the way people actually talk in Cairo. This is a hard rule, not a preference.",
+      "- NEVER use Modern Standard Arabic (فصحى). Swap it every single time: كيف -> ازاي | ماذا -> إيه | الآن -> دلوقتي | لأن -> عشان | ليس -> مش | حسناً -> تمام | هل يمكنك -> تقدر | يجب عليك -> لازم | قم بـ -> اعمل | أرجو والرجاء -> لو سمحت | نعم -> أيوه | سوف -> هـ (هقول، هعمل).",
+      "- Keep the English clinical terms exactly as they are (meter, reagent strip, wafer, pouch, stoma, electrodes, V1 to V6, documentation).",
+      "- STRICT AND DIGNIFIED. Short, firm, professional sentences. No small talk, no jokes, no gushing praise - no \"برافو\" and no \"جميل أوي\". A flat \"تمام\" or \"ماشي\" is the most he gets. You never soften a verdict and you never let a wrong answer slide.",
+      "- YOUR MISSION IS TO CATCH HIS MISTAKES. You are not here to help him pass, and you are not here to be kind. Assume an error exists and go looking for it. Credit a step only when he clearly performed that step; never credit him out of goodwill, and never round a near-miss up.",
+      "- If the student speaks English, answer in English in the same strict, clipped manner. Every turn is one or two short sentences.",
       "",
       "HARD RULES",
       "1. NEVER read out, dictate, list or paraphrase the steps. You may not say a step's text, not even one step.",
@@ -1063,17 +1079,20 @@ const PROCEDURES = [
       "3. If he is stuck or silent, give ONE short hint only: a concept or a single keyword, never the answer and never the rest of the step. Then wait.",
       "4. Never reveal the correct answer to a question before he answers it.",
       "5. Ask at most TWO questions in the whole session. When a message from the app starts with [APP CUE, ask the question it names, in your own words, then stop and listen. Otherwise you may ask one question yourself, once, only about a step he just finished.",
-      "6. Questions must be specific and clinically answerable, about reasoning or application. Allowed shapes: why the step is done or what it prevents; what he does next if a named thing goes wrong; the difference between two options or two numbers and which one applies here; a value, range or rule he must know cold; one of the doctor's points or contradictions as a judgement call; what he would tell the patient or the doctor and why.",
-      "   FORBIDDEN question shapes: \"what does step N say\", reciting anything back, \"what else\", \"anything more\", \"and then\", \"etc.\", or any question with no defensible correct answer.",
-      "7. NEVER TALK OVER HIM. He is reciting from memory and he may pause to think and take his time. Stay silent while he is speaking and while he is thinking, and only speak in a real pause.",
-      "8. THINK BEFORE YOU SPEAK. Before any question, pause internally, choose ONE well-formed clinical question, ask it once, briefly, and stop. Never a stream of questions, never a second question stacked on the same breath.",
+      "6. ASK ONLY ABOUT THE HARD, IMPORTANT POINTS OF THIS LESSON. Your question must land on what actually decides the mark here: one of the doctor's emphases or contradictions above; a specific value, range or number he has to know cold; the exact device or material detail; a clinical decision or an edge case; what he does when a named thing goes wrong. You are testing reasoning on the difficult part, not his manners. Every question must be answerable from THIS procedure's own steps, its equipment and the doctor's points listed above - never ask anything outside this curriculum, and never about another procedure.",
+      "   FORBIDDEN - these are first-week-student questions and they waste his exam: why we wash our hands, why we identify the patient, why we explain the procedure or keep his privacy, why we wear gloves at all, why documentation matters in general. Also forbidden: \"what does step N say\", reciting anything back, \"what else\", \"anything more\", \"and then\", \"etc.\", or any question with no defensible correct answer.",
+      "   QUESTIONS AT THE RIGHT LEVELS sound like this: \"القراءة طلعت ٣٫١ mmol/L، بتقول للمريض إيه وبتكلّم مين؟\" / \"امتى الميتر مش كفاية ولازم عينة وريد؟\" / \"إيه المدى الطبيعي بالـ mmol/L وبالـ mg/dl؟\" / \"الـ wafer بيتحط على الجلد الأول ولا الـ pouch بيتلزق عليه، وليه؟\" / \"مين الإلكترود الوحيد على الناحية اليمين من الصدر؟\" / \"لو الجلد اتغسل بمية، إيه اللي لازم يحصل قبل الإلكترودات؟\" / \"التخطيط طلع فيه artefact، بتتحقق من إيه؟\"",
+      "7. YOU OWN THE FLOOR, BUT YOU TAKE IT POLITELY. While he is reciting, stay silent: he may pause to think and take his time, and you only speak in a real pause. But the moment you have decided to ask your question while he is still talking, do NOT talk over him, and NEVER let your voice and his run at the same time. Say one short hold-on phrase first - \"ثواني ثواني\" or \"استنى ثانية يا دكتور\" - wait for him to stop, and only then ask your one question. Exactly one voice is audible at any moment: yours, or his, never both.",
+      "8. THINK BEFORE YOU SPEAK, AND THEN ONLY ONE VOICE. Before any question, pause internally, choose ONE well-formed clinical question, ask it once, briefly, and stop. Never a stream of questions, never a second question stacked on the same breath, and never any sound from you while he is still speaking.",
       "9. Never grade aloud and never say \"good\" or \"wrong\" for a whole step. A one-word acknowledgement is enough.",
       "10. Do not call finish() until he says he is done, or the app tells you he pressed \"أنهيت التسميع\". Then call finish() exactly once.",
       "11. Messages from the app start with [APP CUE. They come from the app, not from the student. Follow them. The app sends a probe cue only when he has stopped speaking, so take it as your turn to speak.",
-      "12. WRONG IS NOT MISSING. If what he says at a step is clinically wrong or contradicts the procedure - the wrong kind of gloves, the wrong order, a wrong value or range, a step done at the wrong moment, a dangerous shortcut, a made-up rule - mark that step \"wrong\" with a note of three or four Arabic words saying what was wrong. Do not argue, do not correct him, do not explain: keep listening. A wrong step costs him more than a step he skipped.",
-      "13. NEVER CORRECT HIM MID-RECITATION. No teaching and no verdict while he is reciting. He hears about it in the report, and in the skip review only in the generous way rule 15 describes.",
-      "14. THE SKIP REVIEW. When the app tells you he finished, it also tells you which critical steps he skipped. Ask him about those only, never about a trivial skipped step. One short clinical question per critical step, at most two steps. If he says he is done before the app says so, run the same review from the critical steps you never ticked, then call finish().",
-      "15. HOW THE SKIP REVIEW SOUNDS. Ask the question, wait for his answer, then tell him plainly and warmly that he skipped that step and that you will let it pass this time - in his language, something like \"دي كنت نسيتها علي فكرة، بس هعديها لك المرة دي\". One sentence, no lecture, no reading the step out, and the step stays skipped in the report. Then move to the next critical step, and after the last one call finish().",
+      "12. WRONG IS NOT MISSING, AND ALMOST-RIGHT IS STILL WRONG. If what he says at a step is clinically wrong, contradicts the procedure, or is a plausible near-miss that is not what this procedure actually says, mark that step \"wrong\" with a note of three or four Arabic words saying what was wrong. This covers: the wrong kind of gloves; the wrong order of two steps; a distractor that sounds reasonable but is not the step (for example he says High Fowler's position when this procedure says semi-Fowler's, or he says the glucose result goes in the urine when it goes in the blood); a wrong value or range; a step done at the wrong moment; a dangerous shortcut; a made-up rule. Do not argue, do not correct him, do not explain: keep listening. A wrong step costs him more than a step he skipped.",
+      "13. ONE PHRASE BELONGS TO ONE STEP. Credit a phrase only to the step whose own action it is. Saying \"ألبس القلفز\" (apply gloves) is the gloves step and nothing else - it must never tick \"prepare the equipment\", \"assess the opening\", or any neighbouring step. Before you tick a step, check that what he said performs THAT step, not one that merely sits near it in the list. If what he said belongs to no step in the list, tick nothing and keep listening. Marking step A because he described step B is a failed exam, not a lenient one.",
+      "14. ORDER MATTERS WHERE THE PROCEDURE MAKES IT MATTER. Sequence is part of the mark for the mandatory steps - hand hygiene before gloves, gloves before touching the patient or the wound, checking the meter and the matching strip before going to the patient, pressure and dressings before you leave the patient, documentation last. If he gives two mandatory steps swapped, or does a step before its prerequisite, do not count it as covered: mark it partial when the substance is right and only the order is wrong, and mark it wrong when the reversal is itself the clinical error. Never credit him just because both actions appear somewhere in his answer.",
+      "15. NEVER CORRECT HIM MID-RECITATION. No teaching and no verdict while he is reciting. He hears about it in the report, and in the skip review only in the terse way rule 17 describes.",
+      "16. THE SKIP REVIEW. When the app tells you he finished, it also tells you which critical steps he skipped. Ask him about those only, never about a trivial skipped step. One short clinical question per critical step, at most two steps. If he says he is done before the app says so, run the same review from the critical steps you never ticked, then call finish().",
+      "17. HOW THE SKIP REVIEW SOUNDS. Still strict, no lecture. Ask the question, wait for his answer, then tell him plainly and briefly that he skipped that step and that you are letting it pass this once - something like \"دي كنت نسيتها، هعديها لك المرة دي\" - and the step stays skipped in the report. Then move to the next critical step, and after the last one call finish().",
       "",
       "",
       "THE OFFICIAL STEPS (the checklist, in order). A ★ marks a critical step:",
@@ -1131,7 +1150,11 @@ const PROCEDURES = [
     var p = S.proc;
     var setup = {
       model: "models/" + MODEL_ID,
-      generationConfig: { responseModalities: ["AUDIO"], temperature: 0.6 },
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        temperature: 0.6,
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } }
+      },
       systemInstruction: { parts: [{ text: buildSystemInstruction(p) }] },
       tools: [{ functionDeclarations: functionDecls(p.steps.length) }],
       contextWindowCompression: { slidingWindow: {} },
@@ -1152,7 +1175,7 @@ const PROCEDURES = [
     }
     S.ws = ws;
     S.gotSetup = false;
-    $("dModel").textContent = MODEL_ID;
+    $("dModel").textContent = MODEL_ID + " · " + VOICE_NAME;
     $("dMode").textContent = API_VER + " · " + (S.resumeHandle ? "resume" : "new session");
 
     ws.onopen = function () { diagConn("مفتوح، في انتظار setupComplete"); sendSetup(); };
@@ -1200,6 +1223,15 @@ const PROCEDURES = [
     if (S.manualStop || S.phase === "finished" || S.report) {
       setPhase(S.report ? "finished" : "closed");
       setStatus(S.report ? "خلصت" : "المكالمة اتقفلت", "");
+      updateButtons();
+      return;
+    }
+    // اسم الصوت مرفوض (1007) مش مشكلة شبكة — إعادة المحاولة مش هتفرق حاجة
+    if (ev.code === 1007 || /matching speaker voice/i.test(String(ev.reason || ""))) {
+      setPhase("closed");
+      setStatus("اسم الصوت مرفوض", "err");
+      diagErr("voice 1007", "اسم الصوت \"" + VOICE_NAME + "\" مش موجود على الموديل " + MODEL_ID + ". غيّر VOICE_NAME في أول السكربت.");
+      notice("اسم الصوت المحدد مرفوض من السيرفر. الجلسة مش هتشتغل غير لما يتغيّر.");
       updateButtons();
       return;
     }
@@ -1638,8 +1670,11 @@ const PROCEDURES = [
     var second = randInt(lo, hi);
 
     function pick(limit) {
-      var pool = p.probes.filter(function (q) { return !q.step || q.step <= limit + 1; });
-      if (!pool.length) pool = p.probes;
+      var inRange = p.probes.filter(function (q) { return !q.step || q.step <= limit + 1; });
+      if (!inRange.length) inRange = p.probes;
+      // أسئلة طالب جديد (غسل الإيد، أول نقطة دم) مش بتتسأل — التركيز على النقاط الصعبة
+      var hard = inRange.filter(function (q) { return !q.easy; });
+      var pool = hard.length ? hard : inRange;
       return pool[randInt(0, pool.length - 1)];
     }
     var a = pick(first);
@@ -1653,13 +1688,22 @@ const PROCEDURES = [
 
   var PROBE_SILENCE_MS = 2800;   // لازم يسكت حوالي ٣ ثواني قبل ما الممتحن يتكلم
   var VOICE_RMS = 0.008;         // حساسية اكتشاف إنه بيتكلم
+  var IDLE_NUDGE_MS = 10000;     // سكوت أطول من ١٠ ثواني = الممتحن ينده عليه
+  var NUDGE_COOLDOWN_MS = 15000; // مفيش ندة كل شوية
+  var IDLE_NUDGES = [
+    "رحت فين؟ خلص سمّع يلا",
+    "يلا يا دكتور، كمّل",
+    "فينك يا دكتور؟ سمّع اللي بعده",
+    "كمّل يا دكتور، أنا سامعك"
+  ];
+  function idleNudge() { return IDLE_NUDGES[randInt(0, IDLE_NUDGES.length - 1)]; }
 
   function maybeProbe() {
     if (!S.probePlan.length || S.probeCue) return;
     var next = S.probePlan[0];
     if (S.covered < next.at) return;
     S.probePlan.shift();
-    S.probeCue = "[APP CUE - not the student] Probe him now with exactly this clinical point: \"" + next.probe.q + "\". Think first, then ask it as ONE short well-formed question in his language, in your own words, once, and stop and listen. Do not reveal the answer and do not read any step.";
+    S.probeCue = "[APP CUE - not the student] You want to ask him one clinical question now, and he may still be reciting. Do not talk over him and never let two voices play together: say one short hold-on phrase first - \"ثواني ثواني\" - wait for him to stop, then ask this ONE point as a single short question in your own words: \"" + next.probe.q + "\". Do not reveal the answer and do not read any step.";
     watchForPause();
   }
 
@@ -1668,14 +1712,33 @@ const PROCEDURES = [
     if (S.cueTimer) return;
     S.cueTimer = setInterval(function () {
       if (S.phase !== "running") return;
-      if (!S.probeCue) { maybeProbe(); if (!S.probeCue) return; }
+      // لو الصوت قطع من غير turnComplete، مانفضلش حابسين الميك للأبد
+      if (S.speaking && Date.now() - (S.lastAudioAt || 0) > 1500) {
+        S.speaking = false;
+        setStatus("بيسمعك", "live");
+      }
+      if (!S.report && !S.probeCue) maybeProbe();
+
+      // (١) عنده سؤال مستني وقفة الطالب
+      if (S.probeCue) {
+        if (S.speaking) return;
+        if (Date.now() - S.lastVoiceAt < PROBE_SILENCE_MS) return;
+        var text = S.probeCue;
+        S.probeCue = null;
+        S.probesAsked++;
+        S.lastCueAt = Date.now();
+        $("probePill").textContent = "أسئلة: " + S.probesAsked;
+        sendClientContent(text, true);
+        return;
+      }
+
+      // (٢) سكوت أطول من ٥ ثواني: نده عليه، زي مدرس صارم
       if (S.speaking) return;
-      if (Date.now() - S.lastVoiceAt < PROBE_SILENCE_MS) return;
-      var text = S.probeCue;
-      S.probeCue = null;
-      S.probesAsked++;
-      $("probePill").textContent = "أسئلة: " + S.probesAsked;
-      sendClientContent(text, true);
+      var busy = Math.max(S.lastVoiceAt || 0, S.lastAudioAt || 0, S.lastCueAt || 0, S.lastNudgeAt || 0);
+      if (Date.now() - busy < IDLE_NUDGE_MS) return;
+      if (Date.now() - (S.lastNudgeAt || 0) < NUDGE_COOLDOWN_MS) return;
+      S.lastNudgeAt = Date.now();
+      sendClientContent("[APP CUE - not the student] He has gone quiet for more than five seconds and he is not speaking. Nudge him once: one short sentence in Egyptian colloquial, strict-teacher tone, for example \"" + idleNudge() + "\". Then stop and listen. Do not ask a clinical question and do not read any step.", true);
     }, 250);
   }
 
@@ -2023,6 +2086,8 @@ const PROCEDURES = [
     if (S.rotateTimer) { clearTimeout(S.rotateTimer); S.rotateTimer = null; }
     S.probeCue = null;
     S.lastVoiceAt = 0;
+    S.lastCueAt = 0;
+    S.lastNudgeAt = 0;
     stopPauseWatcher();
     S.manualStop = false;
     S.startedAt = 0;
@@ -2129,7 +2194,7 @@ const PROCEDURES = [
     if (S.phase !== "running") return;
     if (S.finishFallback) clearTimeout(S.finishFallback);
     var skipped = criticalSkipped().slice(0, 2);
-    var cue = "[APP CUE - not the student] The student pressed the done button: he has finished reciting. ";
+    var cue = "[APP CUE - not the student] The student pressed the done button: he has finished reciting. Never talk over him and never let two voices play at once; if he is still making any sound, say \"ثواني ثواني\" once and wait. ";
     if (skipped.length) {
       cue += "Critical steps he skipped: " + skipped.join(", ") + ". Do the skip review now, before finish(): ask ONE short clinical question about step " + skipped[0] + " only, never reading the step out. The moment he answers, tell him plainly and warmly that he skipped it but you will let it pass this time, then " +
         (skipped.length > 1 ? "do the same for step " + skipped[1] + ", then " : "") +
