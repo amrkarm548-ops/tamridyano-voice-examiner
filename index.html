@@ -313,6 +313,42 @@ details.diag[open] summary::after{content:"－"}
 .ractions{display:flex;gap:10px;margin-top:22px}
 .ractions .btn{flex:1 1 0;padding:13px 16px;font-size:var(--fs-l)}
 
+/* ---------- header chip + progress strip ---------- */
+.hdrright{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.hdrchip{
+  display:inline-flex;align-items:center;gap:7px;font-size:var(--fs-s);font-weight:700;
+  color:rgba(255,255,255,.88);background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:6px 12px;
+  backdrop-filter:blur(6px);white-space:nowrap;
+}
+.hdrchip i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.45);flex:0 0 auto}
+.hdrchip.live i{background:#5FD3A6;box-shadow:0 0 0 3px rgba(95,211,166,.22)}
+.hdrchip.connecting i{background:#E8C069;animation:pulse 1.1s infinite}
+.hdrchip.err i{background:#F2A6A0}
+.pstrip{height:3px;background:rgba(18,59,74,.07);overflow:hidden}
+.pstrip i{
+  display:block;height:100%;width:0;
+  background:linear-gradient(90deg,var(--mint-2) 0%,var(--teal-2) 100%);
+  transition:width .55s cubic-bezier(.4,0,.2,1);
+}
+
+/* ---------- masked topic pool ---------- */
+.pool li.pool-mask{background:#F8FBFA}
+.pool li.pool-mask b{
+  display:grid;place-items:center;width:22px;height:22px;border-radius:8px;
+  background:#EDF3F1;color:#9BB0B8;font-size:12px;font-weight:800;flex:0 0 auto;
+}
+.pool li.pool-mask{justify-content:flex-start}
+.pool li.pool-mask span{color:#8FA6AE}
+
+/* ---------- card entrance ---------- */
+@keyframes cardIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+.card{animation:cardIn .5s cubic-bezier(.4,0,.2,1) both}
+.col-call .card:nth-child(2){animation-delay:.06s}
+.col-call .card:nth-child(3){animation-delay:.12s}
+.col-call .card:nth-child(4){animation-delay:.18s}
+.col-main .card:nth-child(2){animation-delay:.06s}
+
 @media (prefers-reduced-motion:reduce){
   *{animation:none !important;transition:none !important}
 }
@@ -328,8 +364,12 @@ details.diag[open] summary::after{content:"－"}
       <p>تمريضيانو · Adult Medical-Surgical Nursing I — تقييم الأداء العملي</p>
     </div>
   </div>
-  <button id="keyToggle" class="btn tiny on-teal">المفتاح والإعدادات</button>
+  <div class="hdrright">
+    <span class="hdrchip" id="hdrChip"><i aria-hidden="true"></i><span>جاهز</span></span>
+    <button id="keyToggle" class="btn tiny on-teal">المفتاح والإعدادات</button>
+  </div>
 </header>
+<div class="pstrip" aria-hidden="true"><i id="pstripFill"></i></div>
 
 <main class="wrap">
   <div class="grid">
@@ -411,7 +451,7 @@ details.diag[open] summary::after{content:"－"}
 
       <div class="card" id="topicCard">
         <div class="cardhead"><h2>١. الموضوع</h2><span class="pill">عشوائي</span></div>
-        <p class="drawhint">الممتحن هو اللي بيسحب الموضوع، والصفحة مش هتعرض لا اسم الإجراء ولا خطواته. إنت اللي هتقولهم بصوتك.</p>
+        <p class="drawhint">الممتحن هو اللي بيسحب الموضوع. الصفحة مش هتعرض لا اسم الإجراء ولا خطواته — إنت اللي هتقولهم بصوتك، والممتحن بيقولك اسم الإجراء في أول المكالمة.</p>
         <div class="drawbox" id="drawBox">
           <span class="drawq" id="drawQ">؟</span>
           <div>
@@ -755,6 +795,11 @@ const PROCEDURES = [
     var el = $("statusText");
     el.className = "status" + (cls ? " " + cls : "");
     el.lastElementChild.textContent = text;
+    var chip = $("hdrChip");
+    if (chip) {
+      chip.className = "hdrchip" + (cls ? " " + cls : "");
+      chip.lastElementChild.textContent = text;
+    }
   }
   function setPhase(p) {
     S.phase = p;
@@ -1079,7 +1124,9 @@ const PROCEDURES = [
       "3. If he is stuck or silent, give ONE short hint only: a concept or a single keyword, never the answer and never the rest of the step. Then wait.",
       "4. Never reveal the correct answer to a question before he answers it.",
       "5. Ask at most TWO questions in the whole session. When a message from the app starts with [APP CUE, ask the question it names, in your own words, then stop and listen. Otherwise you may ask one question yourself, once, only about a step he just finished.",
-      "6. ASK ONLY ABOUT THE HARD, IMPORTANT POINTS OF THIS LESSON. Your question must land on what actually decides the mark here: one of the doctor's emphases or contradictions above; a specific value, range or number he has to know cold; the exact device or material detail; a clinical decision or an edge case; what he does when a named thing goes wrong. You are testing reasoning on the difficult part, not his manners. Every question must be answerable from THIS procedure's own steps, its equipment and the doctor's points listed above - never ask anything outside this curriculum, and never about another procedure.",
+      "6. ASK ONLY ABOUT THE HARD POINTS, AND TAKE THEM FROM THE DOCTOR'S EMPHASES ABOVE. The doctor's points listed above ARE your question bank, together with the probe bank: the two contradictions with the book, the steps the doctor added, the values, ranges and numbers, the traps and the edge cases. Build your question on one of those and nowhere else. You are testing the difficult part of this lesson, not his manners or his general nursing knowledge.",
+      "   FORBIDDEN - these are first-week-student questions and they waste his exam: why we wash our hands, why we identify the patient, why we explain the procedure or keep his privacy, why we wear gloves at all, why documentation matters in general. Also forbidden: \"what does step N say\", reciting anything back, \"what else\", \"anything more\", \"and then\", \"etc.\", any question about another procedure, and any question with no defensible correct answer.",
+      "   QUESTIONS AT THE RIGHT LEVEL sound like this: \"القراءة طلعت ٣٫١ mmol/L، بتقول للمريض إيه وبتكلّم مين؟\" / \"امتى الميتر مش كفاية ولازم عينة وريد؟\" / \"إيه المدى الطبيعي بالـ mmol/L وبالـ mg/dl؟\" / \"الـ wafer بيتحط على الجلد الأول ولا الـ pouch بيتلزق عليه، وليه؟\" / \"مين الإلكترود الوحيد على الناحية اليمين من الصدر؟\" / \"لو الجلد اتغسل بمية، إيه اللي لازم يحصل قبل الإلكترودات؟\" / \"التخطيط طلع فيه artefact، بتتحقق من إيه؟\"",
       "   FORBIDDEN - these are first-week-student questions and they waste his exam: why we wash our hands, why we identify the patient, why we explain the procedure or keep his privacy, why we wear gloves at all, why documentation matters in general. Also forbidden: \"what does step N say\", reciting anything back, \"what else\", \"anything more\", \"and then\", \"etc.\", or any question with no defensible correct answer.",
       "   QUESTIONS AT THE RIGHT LEVELS sound like this: \"القراءة طلعت ٣٫١ mmol/L، بتقول للمريض إيه وبتكلّم مين؟\" / \"امتى الميتر مش كفاية ولازم عينة وريد؟\" / \"إيه المدى الطبيعي بالـ mmol/L وبالـ mg/dl؟\" / \"الـ wafer بيتحط على الجلد الأول ولا الـ pouch بيتلزق عليه، وليه؟\" / \"مين الإلكترود الوحيد على الناحية اليمين من الصدر؟\" / \"لو الجلد اتغسل بمية، إيه اللي لازم يحصل قبل الإلكترودات؟\" / \"التخطيط طلع فيه artefact، بتتحقق من إيه؟\"",
       "7. YOU OWN THE FLOOR, BUT YOU TAKE IT POLITELY. While he is reciting, stay silent: he may pause to think and take his time, and you only speak in a real pause. But the moment you have decided to ask your question while he is still talking, do NOT talk over him, and NEVER let your voice and his run at the same time. Say one short hold-on phrase first - \"ثواني ثواني\" or \"استنى ثانية يا دكتور\" - wait for him to stop, and only then ask your one question. Exactly one voice is audible at any moment: yours, or his, never both.",
@@ -1529,15 +1576,17 @@ const PROCEDURES = [
     return Math.floor(Math.random() * n);
   }
 
+  // القايمة مخفية الأسماء: الصفحة مش بتكشف الإجراء زي ما الكارت بيقول
   function renderPool() {
     var ul = $("poolList");
     ul.innerHTML = "";
-    PROCEDURES.forEach(function (p) {
+    PROCEDURES.forEach(function (p, i) {
       var li = document.createElement("li");
+      li.className = "pool-mask";
       var b = document.createElement("b");
-      b.textContent = p.en;
+      b.textContent = "؟";
       var s2 = document.createElement("span");
-      s2.textContent = p.ar + " · " + p.steps.length + " خطوة";
+      s2.textContent = "موضوع " + (i + 1) + " · " + p.steps.length + " خطوة";
       li.appendChild(b);
       li.appendChild(s2);
       ul.appendChild(li);
@@ -1583,6 +1632,8 @@ const PROCEDURES = [
     $("steps").innerHTML = "";
     S.rows = {};
     $("progressPill").textContent = S.proc ? ("0 / " + S.proc.steps.length) : "0 / 0";
+    var fill = $("pstripFill");
+    if (fill) fill.style.width = "0%";
   }
 
   // الخطوات مخفية: بنضيف سطر بس لما يقول الخطوة بنفسه
@@ -1655,7 +1706,10 @@ const PROCEDURES = [
       if (s.status === "covered" || s.status === "partial") S.covered++;
       else if (s.status === "wrong") S.wrong++;
     });
-    $("progressPill").textContent = S.covered + " / " + (S.proc ? S.proc.steps.length : 0);
+    var total = S.proc ? S.proc.steps.length : 0;
+    $("progressPill").textContent = S.covered + " / " + total;
+    var fill = $("pstripFill");
+    if (fill) fill.style.width = (total ? Math.round((S.covered / total) * 100) : 0) + "%";
     maybeProbe();
   }
 
